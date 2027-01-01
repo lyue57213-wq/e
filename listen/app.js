@@ -1,9 +1,28 @@
 'use strict';
-const $=id=>document.getElementById(id), {lessons:L,dict:D,quiz:Q}=audioCourse, A=$('audio'), key='tingjian.voa.1', pad=n=>(''+n).padStart(2,'0'), fmt=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60)), day=()=>Math.floor((Date.now()+28800000)/86400000), date=d=>new Date(d*86400000).toISOString().slice(0,10), esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const $=id=>document.getElementById(id), {lessons:L,dict:D,quiz:Q}=audioCourse, A=$('audio'), key='tingjian.voa.2', legacy='tingjian.voa.1', pad=n=>(''+n).padStart(2,'0'), fmt=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60)), day=()=>Math.floor((Date.now()+28800000)/86400000), date=d=>new Date(d*86400000).toISOString().slice(0,10), esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 let db={l:0,i:0,records:{},words:{},days:{},rate:1,quiz:{}},notice;
 function msg(s){$('toast').textContent=s;clearTimeout(notice);notice=setTimeout(()=>$('toast').textContent='',2600)}
 function lost(){$('status').textContent='无法保存到浏览器，请导出备份'}
-try{Object.assign(db,JSON.parse(localStorage.getItem(key)||'{}'))}catch{lost()}
+// The old course stored zero-based offsets. Remap by each retained line's original ID.
+function migrate(x){
+ const ids=new Map(),wordsByLine=new Map();
+ L.forEach((l,li)=>l.sentences.forEach((v,i)=>{
+  const k=li+':'+i;ids.set(li+':'+(v.sourceId-1),k);
+  for(const w of v.en.toLowerCase().replaceAll('’',"'").match(/[a-z0-9]+(?:'[a-z]+)*/g)||[])
+   if(!wordsByLine.has(w))wordsByLine.set(w,k);
+ }));
+ if(!Number.isInteger(x.l)||!Number.isInteger(x.i)||!L[x.l]||x.i<0||x.i>=L[x.l].originalCount)throw Error();
+ const lines=L[x.l].sentences,i=lines.findIndex(v=>v.sourceId>x.i);
+ const records=Object.fromEntries(Object.entries(x.records).filter(([k])=>ids.has(k)).map(([k,v])=>[ids.get(k),v]));
+ const words=Object.fromEntries(Object.entries(x.words).map(([w,k])=>[w,ids.get(k)??wordsByLine.get(w.toLowerCase())??null]));
+ const quiz={...x.quiz};delete quiz['5-4'];
+ return {...x,i:i<0?lines.length-1:i,records,words,quiz};
+}
+try{
+ const current=localStorage.getItem(key),old=current?null:localStorage.getItem(legacy);
+ if(current)Object.assign(db,JSON.parse(current));
+ else if(old)Object.assign(db,migrate(JSON.parse(old)));
+}catch{lost()}
 function save(){try{localStorage.setItem(key,JSON.stringify(db))}catch{lost()}}
 let running=false,stamp=Date.now(),tab=0,filter=0,mode=0,loop=false,ab=null,rate=db.rate,ready=false,seekTo=0,ended=true,run=0,playingIdx=-1,playStart=0,practice='core',qidx=0,locked=false,shown=false,spoken=false;
 const les=()=>L[db.l],ss=()=>les().sentences,s=()=>ss()[db.i],id=(l=db.l,i=db.i)=>l+':'+i,blank=()=>({p:0,r:0,m:0}),rec=(l=db.l,i=db.i)=>db.records[id(l,i)]||blank(),edit=()=>db.records[id()]??=blank(),due=r=>r.next!=null&&r.next<=day();
@@ -27,9 +46,9 @@ const curr=()=>ended?seekTo:A.currentTime;
 addEventListener('resize',()=>draw(curr()));
 function load(l,i=0){
  stop();db.l=l;db.i=i;ready=false;mode=0;loop=false;ab=null;tab=filter=qidx=0;const c=les();
- $('lesson').textContent='VOA  LEVEL 2   /   '+c.id;
+ $('lesson').textContent='VOA  LEVEL 2  ·  纯对话  /  '+c.id;
  $('title').textContent=c.title.split(' - ').slice(1).join(' – ');$('cn').textContent=c.shortTitle.slice(4)+'  ·  '+ss().length+' 句';$('dur').textContent=fmt(c.duration);$('seek').max=c.duration;
- A.src=c.id+'.mp3';A.load();A.playbackRate=rate;focusLine(i);controls();
+ A.src=c.id+'.mp3?v=dialogue2';A.preservesPitch=true;A.load();A.playbackRate=rate;focusLine(i);controls();
 }
 function controls(){
  $('play').classList.toggle('active',!A.paused);$('rate').textContent=rate.toFixed(rate===1?1:2).replace(/(\.\d)0$/,'$1')+'×';
@@ -57,13 +76,17 @@ function focusLine(i){db.i=i;seekTo=s().start;ended=true;spoken=shown=locked=fal
 function go(i,autoplay=true){if(i<0||i>=ss().length)return;stop();ab=null;focusLine(i);if(autoplay)play()}
 function play(){
  if(A.error)return msg('音频载入失败，请重新打开页面');
- if(!ready){A.oncanplay=()=>{A.oncanplay=null;ready=true;play()};A.play().catch(()=>{});return}
+ if(!ready){
+  A.oncanplay=()=>{A.oncanplay=null;ready=true;play()};
+  if(ended)A.currentTime=seekTo;
+  A.play().catch(e=>{if(e.name!=='AbortError')msg('未能播放，请再点一次播放')});return
+ }
  if(ended){A.currentTime=seekTo;ended=false}
  A.playbackRate=rate;playingIdx=db.i;playStart=A.currentTime;
  const gen=++run;
  A.play().then(()=>{if(gen!==run)return;spoken=true;if(!running){running=true;stamp=Date.now();timer()}controls();tick(gen)}).catch(e=>{if(e.name!=='AbortError')msg('未能播放，请再点一次播放')})
 }
-A.onloadedmetadata=()=>{ready=true;A.playbackRate=rate};
+A.onloadedmetadata=()=>{ready=true;A.playbackRate=rate;if(ended&&seekTo)A.currentTime=seekTo};
 A.onpause=A.onplay=controls;
 A.onerror=()=>msg('音频载入失败，请检查网络后重新打开');
 function heard(){
@@ -93,8 +116,8 @@ $('list').onclick=e=>{let b=e.target.closest('[data-line]');if(!b)return;let j=+
 $('mark').onclick=()=>{edit().star=!rec().star;stats();list();save()};
 [...$('filters').children].forEach((b,i)=>b.onclick=()=>{filter=i;list(true)});
 const tokens=t=>t.replace(/[’‘]/g,"'").match(/[A-Za-z0-9]+(?:'[A-Za-z]+)*/g)||[],norm=t=>tokens(t.toLowerCase().replace(/(\d)(am|pm)\b/g,'$1 $2').replace(/\ba\.m\./g,'am').replace(/\bp\.m\./g,'pm')).join(' '), same=(a,b)=>norm(a)===norm(b);
-const prompts={'1:39':'面试定在几点？','2:1':'约定见面的时间是几点？','2:12':'他们迟到了多久？','2:26':'她等了多久？'};
-const answers={'1:39':/^(?:10|ten|十)(?:00|:00|点|点钟|am|o'clock)?$/,'2:1':/^(?:8|08|eight|八)(?:00|:00|点|点钟|am|o'clock)?$/,'2:12':/^(43|fortythree|四十三)(minutes?|mins?|分钟|分)?$/,'2:26':/^(15|fifteen|十五)(minutes?|mins?|分钟|分)?$/};
+const prompts={'1:35':'面试定在几点？','2:1':'约定见面的时间是几点？','2:2':'他们迟到了多久？','2:16':'她等了多久？'};
+const answers={'1:35':/^(?:10|ten|十)(?:00|:00|点|点钟|am|o'clock)?$/,'2:1':/^(?:8|08|eight|八)(?:00|:00|点|点钟|am|o'clock)?$/,'2:2':/^(43|fortythree|四十三)(minutes?|mins?|分钟|分)?$/,'2:16':/^(15|fifteen|十五)(minutes?|mins?|分钟|分)?$/};
 function answerTime(a){return same(a,s().en)||answers[id()]?.test(a.toLowerCase().replace(/上午|早上|明天|[.\s-]/g,'').replace(/(\d):00am/,'$1am'))}
 function wordUI(t,a=''){
  const guessed=tokens(a.toLowerCase());
@@ -173,7 +196,7 @@ function grade(skip){
 }
 function word(w){
  const k=w.toLowerCase(),m=D[k]||D[k.replace(/(s|ed|ing)$/,'')]||'可回到原句结合译文理解。';
- modal(w,'<p>'+esc(m)+'</p><div class="flex">'+btn('单词发音','say:'+k)+btn(db.words[k]?'取消收藏':'收藏单词','collect:'+k,'primary')+'</div>')
+ modal(w,'<p>'+esc(m)+'</p><div class="flex">'+btn('单词发音','say:'+k)+btn(Object.hasOwn(db.words,k)?'取消收藏':'收藏单词','collect:'+k,'primary')+'</div>')
 }
 function rows(arr){return arr.map(([l,i])=>{let v=L[l].sentences[i],r=rec(l,i);return '<button class="item" data-act="jump:'+l+':'+i+'"><span>'+L[l].id+' · '+pad(i+1)+'</span><b>'+esc(v.speaker)+'</b><span class="grow"></span><small>'+(due(r)?'今日复测':r.next?'复习 '+date(r.next).slice(5):r.r===5?'完成 5 轮':fmt(v.start))+'</small></button>'}).join('')||'<p class="hint">暂时没有记录。</p>'}
 function records(){return Object.entries(db.records).map(([k,r])=>[...k.split(':').map(Number),r])}
@@ -186,7 +209,7 @@ function picked(){
  modal('选择课程',L.map((l,j)=>'<button class="item '+(j===db.l?'selected':'')+'" data-act="pick:'+j+'"><span>'+l.id+'</span><b>'+esc(l.shortTitle.slice(4))+'</b><span class="grow"></span><small>'+l.sentences.length+' 句 · '+fmt(l.duration)+'</small></button>').join(''))
 }
 $('pick').onclick=picked;$('book').onclick=()=>review();
-$('notes').onclick=()=>modal('生词本',Object.entries(db.words).map(([w,v])=>'<div class="soft">'+btn(esc(w),'word:'+w)+' '+btn('回到原句','jump:'+v,'')+'</div>').join('')||'<p class="hint">在逐句精听里点英文单词，就能查义和收藏。</p>');
+$('notes').onclick=()=>modal('生词本',Object.entries(db.words).map(([w,v])=>'<div class="soft">'+btn(esc(w),'word:'+w)+' '+(v?btn('回到原句','jump:'+v,''):'<small>原句已移除</small>')+'</div>').join('')||'<p class="hint">在逐句精听里点英文单词，就能查义和收藏。</p>');
 $('timeDrill').onclick=()=>modal('时间辨听','<p class="hint">从原课抽出的时间点和时长。选一句，盲听后直接填数字。</p>'+rows(Object.keys(prompts).map(k=>k.split(':').map(Number))));
 function download(name,text){const uri=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');a.href=uri;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(uri),5000)}
 function report(){
@@ -197,8 +220,8 @@ $('extra').onclick=()=>modal('进度与导出','<div class="soft" style="white-s
 function stampSrt(t){return '00:'+fmt(t)+','+String(Math.round(t*1000)%1000).padStart(3,'0')}
 function restore(f){
  if(!f||f.size>8000000)return;
- f.text().then(t=>{const o=JSON.parse(t);if(o.format!==key||!o.db)throw Error();
- const x=o.db;if(!L[x.l]?.sentences[x.i]||!Number.isInteger(x.i)||!Number.isInteger(x.l)||!x.days||!x.quiz||!x.records||!x.words||!Object.keys(x.words).every(w=>/^[a-z0-9']+$/i.test(w)&&/^\d:\d+$/.test(x.words[w]))||!Object.keys(x.records).every(k=>/^\d:\d+$/.test(k)&&L[k.split(':')[0]]?.sentences[k.split(':')[1]]&&typeof x.records[k]==='object'&&x.records[k]&&(!x.records[k].history||Array.isArray(x.records[k].history))))throw Error();
+ f.text().then(t=>{const o=JSON.parse(t);if(![legacy,key].includes(o.format)||!o.db)throw Error();
+ const x=o.format===legacy?migrate(o.db):o.db;if(!L[x.l]?.sentences[x.i]||!Number.isInteger(x.i)||!Number.isInteger(x.l)||!x.days||!x.quiz||!x.records||!x.words||!Object.keys(x.words).every(w=>/^[a-z0-9']+$/i.test(w)&&(x.words[w]===null||(/^\d:\d+$/.test(x.words[w])&&L[x.words[w].split(':')[0]]?.sentences[x.words[w].split(':')[1]])))||!Object.keys(x.records).every(k=>/^\d:\d+$/.test(k)&&L[k.split(':')[0]]?.sentences[k.split(':')[1]]&&typeof x.records[k]==='object'&&x.records[k]&&(!x.records[k].history||Array.isArray(x.records[k].history))))throw Error();
  if(!confirm('用这份独立版备份替换当前浏览器的进度？'))return;localStorage.setItem(key,JSON.stringify(x));location.reload()
  }).catch(()=>alert('导入失败，请使用本站导出的 JSON 备份。'))
 }
@@ -214,7 +237,7 @@ document.addEventListener('click',e=>{
  case 'submit':case 'skip':grade(a==='skip');break;
  case 'word':word(k);break;
  case 'say':if('speechSynthesis' in window){speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(k);u.lang='en-US';speechSynthesis.speak(u)}else alert('此浏览器不支持单词发音');break;
- case 'collect':if(db.words[k])delete db.words[k];else db.words[k]=id();save();$('dlg').close();break;
+ case 'collect':if(Object.hasOwn(db.words,k))delete db.words[k];else db.words[k]=id();save();$('dlg').close();break;
  case 'rev':review(k);break;
  case 'quiz':db.quiz[db.l+'-'+qidx]=+k;save();work();break;
  case 'more':qidx=(qidx+1)%Q[les().id].length;work();break;

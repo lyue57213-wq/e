@@ -26,7 +26,8 @@ try{
 function save(){try{localStorage.setItem(key,JSON.stringify(db))}catch{lost()}}
 let running=false,stamp=Date.now(),tab=0,filter=0,mode=0,loop=false,ab=null,rate=db.rate,ready=false,seekTo=0,ended=true,run=0,playingIdx=-1,playStart=0,practice='core',qidx=0,locked=false,shown=false,spoken=false;
 const les=()=>L[db.l],ss=()=>les().sentences,s=()=>ss()[db.i],id=(l=db.l,i=db.i)=>l+':'+i,blank=()=>({p:0,r:0,m:0}),rec=(l=db.l,i=db.i)=>db.records[id(l,i)]||blank(),edit=()=>db.records[id()]??=blank(),due=r=>r.next!=null&&r.next<=day();
-function timer(){const now=Date.now(),d=day();if(running&&(!document.hidden||!A.paused)){db.days[d]=(db.days[d]||0)+Math.min(2,(now-stamp)/1000)}stamp=now;const n=db.days[d]||0;$('timer').textContent=(running?'Ⅱ ':'▷ ')+fmt(n)+' / 35:00';if(Math.floor(n)%5===0&&running)save()}
+function timer(){const now=Date.now(),d=day();if(running&&(!document.hidden||!A.paused)){db.days[d]=(db.days[d]||0)+Math.min(2,(now-stamp)/1000)}stamp=now;const n=db.days[d]||0;$('timer').textContent=(running?'Ⅱ ':'▷ ')+fmt(n)+' / 35:00';if(running&&Math.floor(n)>=2100&&db.goalDay!==d){db.goalDay=d;save();finished('今日已练满 35 分钟');if(A.paused&&!$('dlg').open&&!$('input')?.value)summary('today')}
+ if(Math.floor(n)%5===0&&running)save()}
 $('timer').onclick=()=>{running=!running;stamp=Date.now();timer();save()};
 setInterval(timer,1000);timer();addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{save();stamp=Date.now()});
 function modal(title,html){$('topic').textContent=title;$('body').innerHTML=html;if(!$('dlg').open)$('dlg').showModal();$('dlg').scrollTop=0}
@@ -39,14 +40,14 @@ function draw(t){
  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,n,h);
  const {duration,wave:peaks}=les(),lo=ss()[ab?ab[0]:db.i].start,hi=ss()[ab?.[1]??db.i].end;
  ctx.fillStyle='#ffffff17';ctx.fillRect(lo/duration*n,0,Math.max(2,(hi-lo)/duration*n),h);
- for(let x=1;x<n;x+=4){const y=Math.max(3,peaks[Math.floor(x*peaks.length/n)]/100*(h-3)),u=x/n*duration;ctx.fillStyle=u<=t?'#aff3d4':u>=lo&&u<=hi?'#fff':'#afa3fc';ctx.fillRect(x,(h-y)/2,2.5,y)}
+ for(let x=1;x<n;x+=4){const y=Math.max(3,peaks[Math.floor(x*peaks.length/n)]/100*(h-3)),u=x/n*duration;ctx.fillStyle=u<=t?'#75efcf':u>=lo&&u<=hi?'#fff':'#86a4c4';ctx.fillRect(x,(h-y)/2,2.5,y)}
  ctx.fillStyle='white';ctx.fillRect(n*t/duration,0,2,h);$('pos').textContent=fmt(t);$('seek').value=t
 }
 const curr=()=>ended?seekTo:A.currentTime;
 addEventListener('resize',()=>draw(curr()));
 function load(l,i=0){
- stop();db.l=l;db.i=i;ready=false;mode=0;loop=false;ab=null;tab=filter=qidx=0;const c=les();
- $('lesson').textContent='VOA  LEVEL 2  ·  纯对话  /  '+c.id;
+ stop();db.l=l;db.i=i;ready=false;mode=0;loop=false;ab=null;tab=filter=qidx=0;const c=les();$('finish').hidden=true;
+ $('lesson').textContent=c.id+'   /   VOA   ·   LEVEL 2';
  $('title').textContent=c.title.split(' - ').slice(1).join(' – ');$('cn').textContent=c.shortTitle.slice(4)+'  ·  '+ss().length+' 句';$('dur').textContent=fmt(c.duration);$('seek').max=c.duration;
  A.src=c.id+'.mp3?v=dialogue2';A.preservesPitch=true;A.load();A.playbackRate=rate;focusLine(i);controls();
 }
@@ -58,7 +59,11 @@ function controls(){
  $('range').textContent=ab?.length===2?'第 '+(ab[0]+1)+'–'+(ab[1]+1)+' 句':'第 '+(db.i+1)+' / '+ss().length+' 句'
 }
 function stats(){
- $('tally').textContent='已听 '+ss().filter((v,i)=>rec(db.l,i).p).length+' 句';
+ const total=ss().filter((v,i)=>rec(db.l,i).p).length;
+ $('tally').textContent='已听 '+total+' / '+ss().length;
+ $('progress').style.width=(100*total/ss().length)+'%';
+ $('avatar').textContent=s().speaker.replace(/^Ms[.] /,'')[0];
+ if(total===ss().length&&$('finish').hidden)finished('全课已听完');
  $('who').textContent=pad(db.i+1)+'  ·  '+s().speaker;$('mark').textContent=rec().star?'★ 已标难句':'☆ 标难句';$('mark').classList.toggle('on',!!rec().star);
  $('book').textContent='复习本'+(Object.values(db.records).some(due)?' •':'');
  controls()
@@ -98,7 +103,12 @@ function boundary(){
  const last=ab?.[1]??(mode?ss().length-1:db.i);
  if(t>=(last===ss().length-1?les().duration-.015:Math.min(ss()[last].end+.025,ss()[last+1].start-.016))||A.ended){
   const i=ab?.[0]??(mode?0:db.i);stop();ended=true;seekTo=ss()[i].start;
-  if(loop||ab?.length===2){if(db.i!==i)focusLine(i);play()}else{if(db.i!==i)seekTo=s().start;draw(t);controls()}
+  if(loop||ab?.length===2){if(db.i!==i)focusLine(i);play()}else{if(db.i!==i)seekTo=s().start;draw(t);controls();
+    if(last===ss().length-1){
+     finished('已到本课结尾');
+     if(mode&&!$('dlg').open)summary('lesson')
+    }else if(db.goalDay===day()&&db.goalShown!==day()&&!$('dlg').open&&!$('input')?.value)summary('today')
+  }
  }else if(db.i<last&&t>=ss()[db.i+1].start){
   db.i++;playingIdx=db.i;playStart=s().start;shown=locked=false;spoken=true;stats();list(true);if(tab!==3)work();save()
  }
@@ -120,14 +130,14 @@ const prompts={'1:35':'面试定在几点？','2:1':'约定见面的时间是几
 const answers={'1:35':/^(?:10|ten|十)(?:00|:00|点|点钟|am|o'clock)?$/,'2:1':/^(?:8|08|eight|八)(?:00|:00|点|点钟|am|o'clock)?$/,'2:2':/^(43|fortythree|四十三)(minutes?|mins?|分钟|分)?$/,'2:16':/^(15|fifteen|十五)(minutes?|mins?|分钟|分)?$/};
 function answerTime(a){return same(a,s().en)||answers[id()]?.test(a.toLowerCase().replace(/上午|早上|明天|[.\s-]/g,'').replace(/(\d):00am/,'$1am'))}
 function wordUI(t,a=''){
- const guessed=tokens(a.toLowerCase());
+ const aligned=align(t,a);let pos=0;
  return t.replace(/[&<>]/g,c=>'&#'+c.charCodeAt(0)+';').replace(/[A-Za-z0-9]+(?:['’][A-Za-z]+)*/g,v=>{
- const k=guessed.indexOf(v.toLowerCase().replace(/’/g,"'"));if(k>=0)guessed.splice(k,1);
+ const k=aligned.words[pos++]?.ok?0:-1;
  const b=btn(v,'word:'+v,'');return a&&k<0?'<mark>'+b+'</mark>':b})
 }
 function details(a=''){
  let v=s(),n=v.note||{};
- return '<div class="en">'+wordUI(v.en,a)+'</div><p>'+esc(v.zh)+'</p><div class="hint">点英文单词查义或收藏</div>'+[['listening','听辨提示'],['vocab','词汇搭配'],['grammar','句子结构']].map(([k,name])=>n[k]?'<details><summary>'+name+'</summary><p>'+esc(n[k])+'</p></details>':'').join('')+'<div class="flex end">'+btn('重听本句','again')+btn(db.i===ss().length-1?'选课':'下一句','next','primary')+'</div>'
+ return '<div class="en">'+wordUI(v.en,a)+'</div><p>'+esc(v.zh)+'</p><div class="hint">点英文单词查义或收藏</div>'+[['listening','听辨提示'],['vocab','词汇搭配'],['grammar','句子结构']].map(([k,name])=>n[k]?'<details><summary>'+name+'</summary><p>'+esc(n[k])+'</p></details>':'').join('')+'<div class="flex end">'+btn('重听本句','again')+btn(db.i===ss().length-1?'本课总结':'下一句','next','primary')+'</div>'
 }
 function expose(){shown=true;let r=edit();if(r.seen==null&&r.attempt==null&&r.next==null)r.next=day()+1;r.seen=day();save()}
 function tabs(){[...$('tabs').children].forEach((b,i)=>b.classList.toggle('on',tab===i))}
@@ -139,7 +149,7 @@ function work(){
  h=shown?details():'<p class="soft">先听一遍，再对照原文。看过答案后，本句今天只算练习。</p><div class="flex">'+btn('播放本句','again')+btn('展开原文与解析','reveal','primary')+'</div>';
  }else if(tab===3){
  let qs=Q[les().id],q=qs[qidx],ans=db.quiz[db.l+'-'+qidx];
- h='<p class="hint">课后巩固 · '+(qidx+1)+' / '+qs.length+'　不计听力成绩</p><p>'+esc(q.q)+'</p><div class="flex">'+q.options.map((o,j)=>btn(esc(o),'quiz:'+j,ans==null?'alt':j===q.ans?'good':j===ans?'bad':'alt')).join('')+'</div>'+(ans==null?'':'<p class="soft">'+esc(q.exp)+'</p>')+'<div class="flex end">'+btn('下一题','more')+'</div>';
+ h='<p class="hint">课后巩固 · '+(qidx+1)+' / '+qs.length+'　不计听力成绩</p><p>'+esc(q.q)+'</p><div class="flex">'+q.options.map((o,j)=>btn(esc(o),'quiz:'+j,ans==null?'alt':j===q.ans?'good':j===ans?'bad':'alt')).join('')+'</div>'+(ans==null?'':'<p class="soft">'+esc(q.exp)+'</p>')+'<div class="flex end">'+btn(qidx===qs.length-1?'本课总结':'下一题','more')+'</div>';
  }else{
  partial=tab===2&&practice!=='full';expected=v.en;
  if(tab===2){
@@ -153,7 +163,7 @@ function work(){
  let prompt=tab===0&&prompts[id()];
  let practiceOnly=r.seen===day()||r.attempt===day()||partial;
  h+='<p>'+(prompt|| (partial?'听本句，写下缺少的单词。':mode||ab?'听完整段，暂停后可切回单句练习。':'听原音，写下你听到的这一句。'))+'</p>';
- if(!mode&&!ab)h+='<textarea id="input" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="你的答案" placeholder="'+(prompt?'可以用数字回答':partial?'填入一个词':'听不清的地方用 ___ 留空')+'"></textarea><div class="bar">'+btn('重听','again')+btn('没听清','skip','')+btn('核对','submit','primary')+'</div><p class="tiny">'+(practiceOnly?'练习模式 · 不计独立首答':due(r)?'到期复测 · 独立记录':r.attempt!=null?'提前复习 · 不改变复测日期':r.seen!=null?'复习练习 · 已看过原文':'首次盲听 · 忽略大小写和标点')+'</p>';
+ if(!mode&&!ab)h+='<textarea id="input" maxlength="1400" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="你的答案" placeholder="'+(prompt?'可以用数字回答':partial?'填入一个词':'听不清的地方用 ___ 留空')+'"></textarea><div class="bar">'+btn('重听','again')+btn('没听清','skip','')+btn('核对','submit','primary')+'</div><p class="tiny">'+(practiceOnly?'练习模式 · 不计独立首答':due(r)?'到期复测 · 独立记录':r.attempt!=null?'提前复习 · 不改变复测日期':r.seen!=null?'复习练习 · 已看过原文':'首次盲听 · 忽略大小写和标点')+'</p>';
  else h+=btn('切回单句','single')
  }
  box.innerHTML=h;
@@ -192,7 +202,9 @@ function grade(skip){
  if(r.seen==null&&r.attempt==null&&r.next==null)r.next=d+1;
  locked=true;stop();expose();stats();list();save();
  const result=skip?'已标记 · 下次重听':ok?'答对了':'再听一遍';
- $('work').innerHTML='<div class="reply '+(ok?'good':'bad')+'"><b>'+result+' · '+label+'</b>'+(skip?'':'<div>你的答案　'+esc(a)+'</div>')+(!ok&&partial?'<div>缺词　'+esc(expected)+'</div>':'')+(r.m&&ok?'<p>订正正确，保留到期盲测。</p>':'')+'</div>'+details(!ok&&!timed&&!partial&&!skip?a:'')+'<div class="flex">'+btn('再练本句','retry','alt')+'</div>'
+ $('work').innerHTML='<div class="reply '+(ok?'good':'bad')+'"><b>'+result+' · '+label+'</b>'+(skip?'':'<div>你的答案　'+(timed||partial||ok?esc(a):showAnswer(s().en,a))+'</div>')+(!ok&&partial?'<div>缺词　'+esc(expected)+'</div>':'')+(r.m&&ok?'<p>订正正确，保留到期盲测。</p>':'')+'</div>'+(!ok&&!partial&&!timed?coach(s().en,a,skip):'')+details(!ok&&!timed&&!partial&&!skip?a:'')+'<div class="flex">'+btn('再练本句','retry','alt')+'</div>';
+ if(db.i===ss().length-1){finished('已到本课结尾');summary('lesson')}
+ else if(db.goalDay===day()&&db.goalShown!==day())summary('today')
 }
 function word(w){
  const k=w.toLowerCase(),m=D[k]||D[k.replace(/(s|ed|ing)$/,'')]||'可回到原句结合译文理解。';
@@ -228,8 +240,12 @@ function restore(f){
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-act]');if(!b)return;const [a,k,n]=b.dataset.act.split(':');
  switch(a){
+ case 'dismiss':$('dlg').close();break;
+ case 'scope':summary(k);break;
+ case 'recap':$('dlg').close();load(+k,+n);window.scrollTo(0,0);play();break;
+ case 'classlist':picked();break;
  case 'pick':case 'jump':$('dlg').close();load(+k,+n||0);window.scrollTo(0,0);break;
- case 'next':if(db.i===ss().length-1)picked();else{tab=0;go(db.i+1,false);window.scrollTo(0,0)}break;
+ case 'next':if(db.i===ss().length-1)summary('lesson');else{tab=0;go(db.i+1,false);window.scrollTo(0,0)}break;
  case 'again':case 'single':stop();ab=null;loop=false;mode=0;seekTo=s().start;ended=true;controls();if(a==='single')work();else play();break;
  case 'retry':locked=false;work();break;
  case 'reveal':if(!spoken)return msg('先听一次原音');if(rec().seen==null&&rec().attempt==null)edit().next=day()+1;expose();work();break;
@@ -240,7 +256,7 @@ document.addEventListener('click',e=>{
  case 'collect':if(Object.hasOwn(db.words,k))delete db.words[k];else db.words[k]=id();save();$('dlg').close();break;
  case 'rev':review(k);break;
  case 'quiz':db.quiz[db.l+'-'+qidx]=+k;save();work();break;
- case 'more':qidx=(qidx+1)%Q[les().id].length;work();break;
+ case 'more':if(qidx===Q[les().id].length-1){qidx=0;work();summary('lesson');break}qidx=(qidx+1)%Q[les().id].length;work();break;
  case 'backup':download('听见-'+date(day())+'.json',JSON.stringify({format:key,db}));break;
  case 'restore':$('up').onchange=e=>restore(e.target.files[0]);$('up').click();break;
  case 'copy':if(!navigator.clipboard){b.textContent='请选中上方文字复制';break}navigator.clipboard.writeText(report()).then(()=>b.textContent='已复制').catch(()=>b.textContent='请选中上方文字复制');break;
@@ -249,4 +265,121 @@ document.addEventListener('click',e=>{
  }
 });
 document.addEventListener('keydown',e=>{if(e.isComposing||$('dlg').open)return;if(e.key==='Enter'&&e.target.id==='input'&&!e.shiftKey){e.preventDefault();grade(false)}else if(e.code==='Space'&&e.target===document.body){e.preventDefault();$('play').click()}});
+// Compare in sequence so that repeated words and omitted phrases stay aligned.
+function align(text,answer){
+ const ref=tokens(text),typed=tokens(answer).slice(0,300),a=ref.map(norm),b=typed.map(norm);
+ const d=Array.from({length:a.length+1},()=>new Uint16Array(b.length+1));
+ for(let i=a.length-1;i>=0;i--)for(let j=b.length-1;j>=0;j--)
+  d[i][j]=a[i]===b[j]?1+d[i+1][j+1]:Math.max(d[i+1][j],d[i][j+1]);
+ let i=0,j=0;
+ const words=ref.map(w=>({w,ok:false})),hits=new Set(),diff=[];
+ while(i<a.length||j<b.length){
+  if(i<a.length&&j<b.length&&a[i]===b[j]){words[i++].ok=true;hits.add(j++);continue}
+  const missing=[],extra=[];
+  while((i<a.length||j<b.length)&&(i===a.length||j===b.length||a[i]!==b[j])){
+   if(i<a.length&&(j===b.length||d[i+1][j]>=d[i][j+1]))missing.push(ref[i++]);
+   else extra.push(typed[j++])
+  }
+  diff.push({missing,extra})
+ }
+ return {words,hits,diff}
+}
+function showAnswer(t,a){
+ const {hits}=align(t,a);let n=0;
+ return a.split(/([A-Za-z0-9]+(?:['’‘][A-Za-z]+)*)/).map((x,i)=>i%2&&!hits.has(n++)?'<del>'+esc(x)+'</del>':esc(x)).join('')
+}
+function classify(t,a,skip,timed){
+ if(skip)return '没听清';
+ if(timed)return '时间信息';
+ const {diff}=align(t,a);
+ if(diff.some(x=>x.missing.length>=4))return '长句漏段';
+ if(diff.some(x=>x.missing.some(w=>/['’]/.test(w))))return '缩写';
+ if(diff.some(x=>x.missing.some(w=>/^(a|an|to|at|the|as|of|in|on|for|and|or|by|is|are|was|it)$/i.test(w))))return '小词';
+ return '用词或拼写'
+}
+const tips={'长句漏段':'先听到停顿，再单独抓后半句的动作。','缩写':'留意代词末尾轻轻带出的辅音。','小词':'把重读词之间的轻音连起来听。','用词或拼写':'先辨开头和词尾，再对照拼写。','没听清':'先抓一个重读词，再向两边补。','时间信息':'先分清几点和多久，再听数字。'};
+function cueText(t){
+ if(/such a great job/i.test(t))return '把 such a great job 和 as a 整块听，注意两个轻读的 a。';
+ if(/go back to being/i.test(t))return '听清 being 的尾音，再听它和后面的 a 怎么连在一起。';
+ if(/scare me/i.test(t))return '先抓住句尾的 scare me，再回听谁让说话人害怕。';
+ if(/can all leave/i.test(t))return '把 can all 连起来听，注意 all 和 leave 交界处的 L 音。';
+ if(/been worrying/i.test(t))return '在 you know 后重新起听，抓住后半句担心的事。';
+ if(/lost their job/i.test(t))return '先抓 has lost their job，再听停顿后的人名和部门。';
+ return ''
+}
+function coach(t,a,skip){
+ const type=classify(t,a,skip,false);
+ return '<div class="cue"><b>'+type+'</b> '+(cueText(t)||tips[type])+'</div>'
+}
+const stories=[
+ '同事们听说预算要削减，担心自己被解雇。开会时，老板却表扬了团队，还要分配新任务。留意大家的猜测和老板实际说的话。',
+ '安娜需要一位和自己性格不同的搭档。皮特去面试，最后得到了这份工作。回想老板看重了两人的哪些特点。',
+ '安娜和皮特迟到，讲出了两个版本的经过。顾问让他们轮流解释，两人才发现，意见不同恰好能成为节目的亮点。',
+ '马戏表演到底算不算艺术？皮特起初不认同安娜。听完表演者讲述如何塑造角色后，他改变了看法。',
+ '安娜想休假，丹用新设备帮她挑选行程。设备出了状况，最后反倒是安娜建议丹去度假。',
+ '安娜带佩内洛普乘坐水陆两栖观光车。一个男孩一路分享沿途的趣闻，两人决定给他小费。',
+ '男孩继续介绍沿途景点，收下小费后离开。两人向船长夸奖他的儿子，船长却说自己根本不认识那个男孩。'
+];
+$('body').addEventListener('toggle',event=>{
+ const key=event.target.dataset?.compare;
+ if(!event.target.open||!key||!db.records[key])return;
+ const r=db.records[key];r.seen=day();save();
+ if(key===id()&&!locked&&$('input')){const text=$('input').value;work();if($('input'))$('input').value=text}
+},true);
+function finished(label){
+ const el=$('finish');el.hidden=false;el.textContent=label+'　 ·　查看学习总结  ›'
+}
+$('summary').onclick=()=>summary('lesson');
+$('finish').onclick=()=>summary($('finish').textContent.includes('35')?'today':'lesson');
+function summary(scope){
+ const today=scope==='today',d=day(),all=records(),group=all.filter(([l])=>today||l===db.l);
+ if(!A.paused)stop();
+ running=false;stamp=Date.now();if(db.goalDay===d)db.goalShown=d;timer();save();
+ const heardCount=group.filter(([, ,r])=>today?r.lastPlay===d:r.p).length;
+ const attempts=[],issues=[],counts=new Map(),freq=new Map();
+ for(const [l,i,r] of group){
+  const hs=(r.history||[]).filter(h=>!today||h.d===d);
+  attempts.push(...hs);
+  const last=hs.at(-1);
+  if(!last||last.ok)continue;
+  const t=L[l].sentences[i].en,a=String(last.a||''),timed=last.type==='时间';
+  const kind=classify(t,a,!a,timed);
+  counts.set(kind,(counts.get(kind)||0)+1);
+  let detail='';
+  if(a&&!timed){
+   const changes=align(t,a).diff;
+   detail=changes.map(x=>{
+    const ref=x.missing.join(' '),ans=x.extra.join(' ');
+    x.missing.forEach(w=>freq.set(w.toLowerCase(),(freq.get(w.toLowerCase())||0)+1));
+    return '<div class="change">'+(ans?'<del>'+esc(ans)+'</del> → ':'漏写 ')+ '<b>'+esc(ref||'多写')+'</b></div>'
+   }).join('')
+  }
+  issues.push({l,i,kind,detail,a,t,when:r.next,who:L[l].sentences[i].speaker})
+ }
+ issues.sort((a,b)=>(a.when??Infinity)-(b.when??Infinity)||a.l-b.l||a.i-b.i);
+ const score=label=>{const g=attempts.filter(h=>h.label===label);return g.length?g.filter(h=>h.ok).length+' / '+g.length:'未测'};
+ const ranked=[...counts].sort((a,b)=>b[1]-a[1]),priority=ranked[0]?.[0];
+ const repeated=[...freq].filter(x=>x[1]>1).sort((a,b)=>b[1]-a[1]).slice(0,5);
+ const missing=ss().findIndex((v,i)=>!rec(db.l,i).p);
+ const rows=issues.map(({l,i,kind,detail,a,t,when,who})=>
+  '<div class="problem"><div class="bar"><b>'+L[l].id+' · '+pad(i+1)+'　'+esc(who)+'</b>'+btn('重听','recap:'+l+':'+i)+'</div>'+
+  '<small>'+kind+(when!=null?'　·　'+(when<=d?'已到复测日':date(when).slice(5)+' 复测'):'')+'</small>'+
+  '<details data-compare="'+l+':'+i+'"><summary>对照原答与原文</summary><p>原答　'+esc(a||'没听清')+'</p>'+detail+'<p class="reference">'+esc(t)+'</p>'+(cueText(t)?'<p class="cue">'+esc(cueText(t))+'</p>':'')+'</details></div>').join('');
+ const metric=(v,k)=>'<div><b>'+v+'</b><small>'+k+'</small></div>';
+ const scheduled=all.filter(([, ,r])=>due(r)).length;
+ const focus=priority?tips[priority]:attempts.length?'最近一次独立作答都正确。可以换新句试试。':'播放和订正都不算独立作答。听完后盲写一句，再点核对。';
+ const full=missing<0;
+ modal('学习总结','<div class="tabs scope">'+btn('本课 · '+les().id,'scope:lesson',today?'':'on')+btn('今天 · 全部课程','scope:today',today?'on':'')+'</div>'+
+ '<div class="summaryTop"><div class="bar"><b>'+(today?'今日精听':esc($('title').textContent))+'</b><span>'+(today?date(d).slice(5):les().id)+'</span></div>'+
+ '<div class="score">'+metric(today?fmt(db.days[d]||0):heardCount+' / '+ss().length,today?'今日用时':'已听句数')+metric(score('独立首答'),'首答正确')+metric(score('到期复测'),'复测正确')+'</div></div>'+
+ '<p class="tiny">'+(today?'已听 '+heardCount+' 句 · 北京时间':'本课累计')+' · 填空、订正和巩固不计分</p>'+
+ (!today&&full?'<details class="story"><summary>本课讲了什么？</summary><p>'+stories[db.l]+'</p></details>':'')+
+ '<div class="focus"><b>'+(priority?'优先练习 · '+priority:attempts.length?'继续保持':'还没有独立作答')+'</b><p>'+focus+'</p>'+
+ ranked.map(([k,n])=>'<span>'+k+' '+n+'</span>').join('')+
+ (repeated.length?'<details><summary>反复漏写或写错的词</summary>'+repeated.map(([k,n])=>esc(k)+' × '+n).join('　')+'</details>':'')+'</div>'+
+ '<div class="bar"><h2>待重听 · '+issues.length+' 句</h2>'+btn('复习本 · '+scheduled+' 到期','rev:due')+'</div>'+
+ '<p class="tiny">按每句最近一次独立作答整理。展开对照后，当天再练只算订正。</p>'+rows+
+ '<div class="flex actions">'+(today?btn('复制今日记录','copy'):missing>=0?btn('继续第 '+(missing+1)+' 句','jump:'+db.l+':'+missing,'primary'):db.l+1<L.length?btn('进入下一课','pick:'+(db.l+1),'primary'):btn('选择课程','classlist','primary'))+btn('返回练习','dismiss')+'</div>')
+}
+
 load(db.l,db.i);
